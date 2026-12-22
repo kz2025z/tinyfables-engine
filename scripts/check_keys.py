@@ -24,8 +24,8 @@ try:
                    {"input": {"organizationId": oid}})["channels"]
     by = {c["id"]: c["service"] for c in chans}
     say("Buffer key works", True)
-    say("YouTube channel id", by.get(os.environ.get("BUFFER_YOUTUBE_CHANNEL_ID", "").strip()) == "youtube")
-    say("Instagram channel id", by.get(os.environ.get("BUFFER_INSTAGRAM_CHANNEL_ID", "").strip()) == "instagram")
+    say("YouTube channel id", by.get(PB.channel_env("BUFFER_YOUTUBE_CHANNEL_ID")) == "youtube")
+    say("Instagram channel id", by.get(PB.channel_env("BUFFER_INSTAGRAM_CHANNEL_ID")) == "instagram")
 except SystemExit as e:
     say("Buffer key works", False, str(e))
 except Exception as e:

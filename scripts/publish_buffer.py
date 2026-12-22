@@ -29,6 +29,12 @@ UPLOADS = "https://uploads.buffer.com/uploads"
 FOOTER = os.environ.get("TF_FOOTER", "\n\n🌳 Welcome to Banyan Town, where every Tiny Fable hides a lesson for real life.\nNew animated fable every day. One minute, one lesson.\n\n📺 Watch the full series: https://www.youtube.com/playlist?list=PLe9_9XMKyS0Q\n\nMeet the cast: Fen the fox, Tiku the crow, Bholu the elephant, Zip the monkey, Pavo the peacock and Shelly the tortoise.\n\n📚 Books from the fables: https://link.amazon/B0gazHpE2\nAs an Amazon Associate I earn from qualifying purchases.")
 IG_BOOKS = os.environ.get("TF_IG_BOOKS", "\n\n📚 Books from the fables: link in bio")
 
+def channel_env(name):
+    """A Buffer channel id from the environment. Accepts a pasted channel address too: keeps the 24-character id."""
+    v = os.environ.get(name, "").strip()
+    m = re.search(r"/channels/([0-9a-f]{24})", v) or re.search(r"\b([0-9a-f]{24})\b", v)
+    return m.group(1) if m else v
+
 def key():
     k = os.environ.get("BUFFER_API_KEY")
     if not k:
@@ -126,11 +132,11 @@ def main():
         return list_channels()
 
     q = load_queue()
-    yt_ch = os.environ.get("BUFFER_YOUTUBE_CHANNEL_ID", "").strip()
+    yt_ch = channel_env("BUFFER_YOUTUBE_CHANNEL_ID")
     if YT.enabled():
         yt_ch = ""   # YouTube goes straight through the YouTube API; Buffer posts Instagram only
         youtube_direct(q)
-    ig_ch = os.environ.get("BUFFER_INSTAGRAM_CHANNEL_ID", "").strip()
+    ig_ch = channel_env("BUFFER_INSTAGRAM_CHANNEL_ID")
     pending = [e for e in q["episodes"] if e.get("status") == "rendered"]
     if not pending:
         print("Nothing to schedule: no rendered episodes waiting. Approve more scripts.")
