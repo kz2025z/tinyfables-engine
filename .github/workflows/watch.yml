@@ -2,7 +2,7 @@ name: Watch for new scripts
 
 # Hourly: starts "Render videos" when an episode in the private repo is new or was edited
 # (for example after you merge a scripts pull request yourself). Takes a few seconds and renders nothing itself.
-# Once a week it also keeps this repo's schedules switched on (GitHub pauses them after 60 days without commits).
+# Once a week it also switches back on any schedule GitHub paused for inactivity (public repos pause them after 60 days without commits).
 on:
   schedule:
     - cron: "41 * * * *"
@@ -47,5 +47,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if [ "$(date -u +%u%H)" = "103" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            for w in daily-scripts.yml publish.yml watch.yml; do gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/$w/enable" && echo "kept $w on"; done
+            # only turns back on what GitHub paused for inactivity, never a workflow you switched off yourself
+            for w in $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows" --jq '.workflows[] | select(.state == "disabled_inactivity") | .id'); do
+              gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/$w/enable" && echo "switched workflow $w back on"
+            done
           fi
