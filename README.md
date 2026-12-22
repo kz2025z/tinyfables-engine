@@ -20,5 +20,6 @@ ids only, and nothing is uploaded as a workflow artifact.
 ## Secrets
 
 `CONTENT_TOKEN` (fine-grained token for the private repo: Contents and Pull requests, read and write),
-`ANTHROPIC_API_KEY`, `BUFFER_API_KEY`, `BUFFER_YOUTUBE_CHANNEL_ID`, `BUFFER_INSTAGRAM_CHANNEL_ID`,
-`YT_CLIENT_ID`, `YT_CLIENT_SECRET`, `YT_REFRESH_TOKEN`.
+`ANTHROPIC_API_KEY`, `BUFFER_API_KEY`, `BUFFER_YOUTUBE_CHANNEL_ID`, `BUFFER_INSTAGRAM_CHANNEL_ID`.
+Optional: `YT_CLIENT_ID`, `YT_CLIENT_SECRET`, `YT_REFRESH_TOKEN` post YouTube through the YouTube API instead of Buffer.
+Run **Check keys** to confirm they are set and work.

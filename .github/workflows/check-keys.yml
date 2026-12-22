@@ -1,0 +1,33 @@
+name: Check keys
+
+# Manual. Confirms each key is set and works. Prints ok or PROBLEM, never a value.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  TF_CONTENT_REPO: kz2025z/tinyfables-content
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Content repo key (CONTENT_TOKEN)
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.TF_CONTENT_REPO }}
+          token: ${{ secrets.CONTENT_TOKEN }}
+          path: content
+      - run: pip install -q requests
+      - name: Other keys
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+          BUFFER_YOUTUBE_CHANNEL_ID: ${{ secrets.BUFFER_YOUTUBE_CHANNEL_ID }}
+          BUFFER_INSTAGRAM_CHANNEL_ID: ${{ secrets.BUFFER_INSTAGRAM_CHANNEL_ID }}
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+        run: python scripts/check_keys.py
