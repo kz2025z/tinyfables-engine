@@ -1,0 +1,98 @@
+name: Render videos
+
+# Started by Daily scripts, by "Watch for new scripts", or by hand. Renders every episode that is new or
+# was edited, stores the MP4s in the private repo's "videos" release and schedules them in Buffer.
+# Nothing is uploaded as a workflow artifact, and logs show episode ids only.
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "Render just this episode id (optional)"
+        default: ""
+      dry_run:
+        description: "Test: render only, no upload, no Buffer, no queue change"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  TF_CONTENT_REPO: kz2025z/tinyfables-content   # private: scripts, bible, queue, videos
+  GH_REPO: kz2025z/tinyfables-content           # gh release/pr commands act on the private repo
+  GH_TOKEN: ${{ secrets.CONTENT_TOKEN }}
+
+concurrency:
+  group: tinyfables-state
+  cancel-in-progress: false
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check out the private stories
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.TF_CONTENT_REPO }}
+          token: ${{ secrets.CONTENT_TOKEN }}
+          path: content
+      - name: Link the stories into the engine
+        run: ln -s content/episodes episodes && ln -s content/bible bible && ln -s content/state state
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: System packages
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg libcairo2 fontconfig
+      - name: Install font
+        run: mkdir -p ~/.local/share/fonts && cp assets/fonts/*.ttf ~/.local/share/fonts/ && fc-cache -f
+      - run: pip install -q -r requirements.txt
+      - name: Cache voice model
+        uses: actions/cache@v4
+        with:
+          path: models
+          key: kokoro-v1.0
+      - name: Download voice model (first run only)
+        run: |
+          mkdir -p models
+          base=https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0
+          [ -f models/kokoro-v1.0.onnx ] || curl -sL -o models/kokoro-v1.0.onnx $base/kokoro-v1.0.onnx
+          [ -f models/voices-v1.0.bin ] || curl -sL -o models/voices-v1.0.bin $base/voices-v1.0.bin
+      - name: Render
+        id: render
+        run: |
+          if [ -n "${{ inputs.only }}" ]; then python scripts/render_batch.py --only "${{ inputs.only }}" --force
+          else python scripts/render_batch.py; fi
+      - name: Dry run result
+        if: inputs.dry_run
+        run: |
+          for f in out/*.mp4; do echo "MP4 ready: $(du -h "$f" | cut -f1)"; done
+          echo "Dry run: nothing uploaded, scheduled or saved."
+      - name: Upload videos to the private "videos" release
+        if: steps.render.outputs.count != '0' && !inputs.dry_run
+        run: |
+          gh release view videos >/dev/null 2>&1 || gh release create videos --title "Rendered videos" --notes "Finished Tiny Fables episodes." --latest=false
+          gh release upload videos out/*.mp4 --clobber
+      - name: Schedule the new videos in the next free slots
+        if: steps.render.outputs.count != '0' && !inputs.dry_run
+        env:
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+          BUFFER_YOUTUBE_CHANNEL_ID: ${{ secrets.BUFFER_YOUTUBE_CHANNEL_ID }}
+          BUFFER_INSTAGRAM_CHANNEL_ID: ${{ secrets.BUFFER_INSTAGRAM_CHANNEL_ID }}
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          TF_SLOTS: "07:30,12:30,19:30"
+          TF_TZ: ${{ vars.TF_TZ || 'Asia/Kolkata' }}
+        run: python scripts/publish_buffer.py --days 2 --start today
+      - name: Save queue
+        if: always() && steps.render.outputs.count != '0' && !inputs.dry_run
+        run: |
+          cd content
+          git config user.name "tiny-fables-bot"
+          git config user.email "tiny-fables-bot@users.noreply.github.com"
+          git add state/queue.json
+          git diff --cached --quiet || git commit -q -m "Rendered ${{ steps.render.outputs.count }} episode(s)"
+          git pull -q --rebase && git push -q

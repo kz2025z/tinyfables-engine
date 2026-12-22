@@ -1,0 +1,71 @@
+name: Restyle scheduled videos
+
+# Manual only. Re-renders episodes that are already scheduled (e.g. after an art-style change)
+# and swaps the new video into their Buffer posts. Times, captions and titles stay the same.
+on:
+  workflow_dispatch:
+    inputs:
+      ids:
+        description: "Episode ids, comma-separated"
+        required: true
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  TF_CONTENT_REPO: kz2025z/tinyfables-content   # private: scripts, bible, queue, videos
+  GH_REPO: kz2025z/tinyfables-content           # gh release/pr commands act on the private repo
+  GH_TOKEN: ${{ secrets.CONTENT_TOKEN }}
+
+concurrency:
+  group: tinyfables-state
+  cancel-in-progress: false
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check out the private stories
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.TF_CONTENT_REPO }}
+          token: ${{ secrets.CONTENT_TOKEN }}
+          path: content
+      - name: Link the stories into the engine
+        run: ln -s content/episodes episodes && ln -s content/bible bible && ln -s content/state state
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: System packages
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg libcairo2 fontconfig
+      - name: Install font
+        run: mkdir -p ~/.local/share/fonts && cp assets/fonts/*.ttf ~/.local/share/fonts/ && fc-cache -f
+      - run: pip install -q -r requirements.txt
+      - name: Cache voice model
+        uses: actions/cache@v4
+        with:
+          path: models
+          key: kokoro-v1.0
+      - name: Download voice model (first run only)
+        run: |
+          mkdir -p models
+          base=https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0
+          [ -f models/kokoro-v1.0.onnx ] || curl -sL -o models/kokoro-v1.0.onnx $base/kokoro-v1.0.onnx
+          [ -f models/voices-v1.0.bin ] || curl -sL -o models/voices-v1.0.bin $base/voices-v1.0.bin
+      - name: Re-render and swap videos in Buffer
+        env:
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+        run: python scripts/restyle.py "${{ inputs.ids }}"
+      - name: Save queue
+        if: always()
+        run: |
+          cd content
+          git config user.name "tiny-fables-bot"
+          git config user.email "tiny-fables-bot@users.noreply.github.com"
+          git add state/queue.json
+          git diff --cached --quiet || git commit -q -m "Restyled ${{ inputs.ids }}"
+          git pull -q --rebase && git push -q

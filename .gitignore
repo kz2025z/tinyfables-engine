@@ -1,0 +1,9 @@
+# the private stories are checked out here at run time and never committed to this repo
+content/
+episodes
+bible
+state
+out/
+models/
+out_*.md
+__pycache__/

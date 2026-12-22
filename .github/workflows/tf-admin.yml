@@ -1,0 +1,52 @@
+name: Tiny Fables queue admin
+
+# Applies a plan file from the private repo's state/ folder (hold episodes or move them to new slots),
+# deleting their Buffer posts.
+on:
+  workflow_dispatch:
+    inputs:
+      plan:
+        description: "Plan file in state/, e.g. plan_storyloop.json"
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  TF_CONTENT_REPO: kz2025z/tinyfables-content   # private: scripts, bible, queue, videos
+  GH_REPO: kz2025z/tinyfables-content           # gh release/pr commands act on the private repo
+  GH_TOKEN: ${{ secrets.CONTENT_TOKEN }}
+
+concurrency:
+  group: tinyfables-state
+  cancel-in-progress: false
+
+jobs:
+  admin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check out the private stories
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.TF_CONTENT_REPO }}
+          token: ${{ secrets.CONTENT_TOKEN }}
+          path: content
+      - name: Link the stories into the engine
+        run: ln -s content/episodes episodes && ln -s content/bible bible && ln -s content/state state
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q requests
+      - name: Apply plan
+        env:
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+          TF_SLOTS: "07:30,12:30,19:30"
+        run: python scripts/buffer_admin.py "state/${{ github.event.inputs.plan }}"
+      - name: Save queue
+        run: |
+          cd content
+          git config user.name "tiny-fables-bot"
+          git config user.email "tiny-fables-bot@users.noreply.github.com"
+          git add state/queue.json
+          git diff --cached --quiet || git commit -q -m "Queue admin: ${{ github.event.inputs.plan }}"
+          git pull -q --rebase && git push -q

@@ -1,0 +1,51 @@
+name: Watch for new scripts
+
+# Hourly: starts "Render videos" when an episode in the private repo is new or was edited
+# (for example after you merge a scripts pull request yourself). Takes a few seconds and renders nothing itself.
+# Once a week it also keeps this repo's schedules switched on (GitHub pauses them after 60 days without commits).
+on:
+  schedule:
+    - cron: "41 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+env:
+  TF_CONTENT_REPO: kz2025z/tinyfables-content
+
+concurrency:
+  group: tinyfables-watch
+  cancel-in-progress: true
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check out the private stories
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.TF_CONTENT_REPO }}
+          token: ${{ secrets.CONTENT_TOKEN }}
+          path: content
+      - name: Link the stories into the engine
+        run: ln -s content/episodes episodes && ln -s content/bible bible && ln -s content/state state
+      - name: Anything to render?
+        id: check
+        run: python3 scripts/needs_render.py
+      - name: Start a render
+        if: steps.check.outputs.need == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          busy=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow render.yml --json status --jq '[.[] | select(.status != "completed")] | length')
+          if [ "$busy" -gt 0 ]; then echo "A render is already queued or running"; else gh workflow run render.yml --repo "$GITHUB_REPOSITORY"; fi
+      - name: Keep schedules switched on
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "$(date -u +%u%H)" = "103" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            for w in daily-scripts.yml publish.yml watch.yml; do gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/$w/enable" && echo "kept $w on"; done
+          fi

@@ -1,0 +1,94 @@
+name: Daily scripts
+
+# Every evening, Claude writes tomorrow's 3 episodes and opens a pull request in the private repo.
+# Auto-approve is ON: the pull request merges itself and rendering starts straight away.
+# To review scripts yourself, set the repository variable AUTO_APPROVE to "false".
+on:
+  schedule:
+    - cron: "17 12 * * *"   # daily 17:47 IST
+    - cron: "47 13 * * *"   # backup 19:17 IST (skips if today's PR already exists)
+    - cron: "17 15 * * *"   # backup 20:47 IST
+  workflow_dispatch:
+    inputs:
+      count:
+        description: "How many episodes to write"
+        default: "3"
+
+permissions:
+  contents: read
+  actions: write
+
+env:
+  TF_CONTENT_REPO: kz2025z/tinyfables-content   # private: scripts, bible, queue, videos
+  GH_REPO: kz2025z/tinyfables-content           # gh release/pr commands act on the private repo
+  GH_TOKEN: ${{ secrets.CONTENT_TOKEN }}
+
+concurrency:
+  group: tinyfables-state
+  cancel-in-progress: false
+
+jobs:
+  write:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check out the private stories
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.TF_CONTENT_REPO }}
+          token: ${{ secrets.CONTENT_TOKEN }}
+          path: content
+      - name: Link the stories into the engine
+        run: ln -s content/episodes episodes && ln -s content/bible bible && ln -s content/state state
+      - name: Skip if today's scripts are already waiting
+        id: check
+        run: |
+          today=$(date -u +%Y-%m-%d)
+          n=$(gh pr list --state all --limit 20 --json headRefName,createdAt --jq "[.[] | select(.headRefName | startswith(\"scripts/\")) | select(.createdAt | startswith(\"$today\"))] | length")
+          if [ "${{ github.event_name }}" = "schedule" ] && [ "$n" -gt 0 ]; then echo "skip=true" >> "$GITHUB_OUTPUT"; echo "Today's scripts PR already exists"; fi
+      - uses: actions/setup-python@v5
+        if: steps.check.outputs.skip != 'true'
+        with:
+          python-version: "3.12"
+      - run: pip install -q anthropic numpy
+        if: steps.check.outputs.skip != 'true'
+      - name: Write scripts
+        if: steps.check.outputs.skip != 'true'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          TF_MODEL: ${{ vars.TF_MODEL || 'claude-sonnet-5-5' }}
+          PYTHONPATH: ${{ github.workspace }}
+        run: python content/scripts/generate_scripts.py --count "${{ github.event.inputs.count || '3' }}"
+      - name: Open pull request in the private repo
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          cd content
+          branch="scripts/$(date +%Y-%m-%d-%H%M)"
+          git config user.name "tiny-fables-bot"
+          git config user.email "tiny-fables-bot@users.noreply.github.com"
+          git checkout -q -b "$branch"
+          git add episodes/
+          git commit -q -m "New episode scripts for review"
+          git push -q origin "$branch"
+          {
+            echo "Claude wrote these scripts. Read the full scripts below. To change a line, edit it in **Files changed**; to drop an episode, delete its file there."
+            echo
+            echo "Merge this pull request to approve. Rendering starts within the hour."
+            echo
+            cat out_scripts_summary.md
+            echo
+            echo "---"
+            echo
+            echo "# Full scripts"
+            echo
+            python scripts/readable.py $(git diff --name-only HEAD~1 -- episodes/ | sort)
+          } > ../body.md
+          gh pr create --title "Scripts for $(TZ=Asia/Kolkata date -d tomorrow '+%a %d %b')" --body-file ../body.md --base main --head "$branch" > /dev/null
+          echo "Pull request opened in the private repo"
+      - name: Auto-approve and start rendering
+        if: steps.check.outputs.skip != 'true' && vars.AUTO_APPROVE != 'false'
+        run: |
+          cd content
+          gh pr merge "$(git rev-parse --abbrev-ref HEAD)" --merge --delete-branch
+          sleep 5
+          GH_TOKEN=${{ secrets.GITHUB_TOKEN }} gh workflow run render.yml --repo "$GITHUB_REPOSITORY" --ref "${{ github.event.repository.default_branch }}"
