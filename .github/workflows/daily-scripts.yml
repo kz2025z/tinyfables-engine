@@ -1,4 +1,5 @@
 name: Daily scripts
+# Timed runs re-registered 2026-12-22 after the repo went public.
 
 # Every evening, Claude writes tomorrow's 3 episodes and opens a pull request in the private repo.
 # Auto-approve is ON: the pull request merges itself and rendering starts straight away.

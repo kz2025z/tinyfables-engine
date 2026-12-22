@@ -1,4 +1,5 @@
 name: Watch for new scripts
+# Timed runs re-registered 2026-12-22 after the repo went public.
 
 # Hourly: starts "Render videos" when an episode in the private repo is new or was edited
 # (for example after you merge a scripts pull request yourself). Takes a few seconds and renders nothing itself.
